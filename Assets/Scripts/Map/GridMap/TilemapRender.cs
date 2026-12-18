@@ -1,65 +1,107 @@
 using UnityEngine.Tilemaps;
 using System.Collections.Generic;
 using UnityEngine;
-using System.Linq;
 
 public class TilemapRender
 {
-    Tilemap ground;
-    Tilemap background;
-    Tilemap transition;
+    private const int CHUNK_BORDER = 1;
+
+    private readonly Tilemap ground;
+    private readonly Tilemap background;
+    private readonly Tilemap transition;
+    private readonly TileBase[] emptyChunkTiles;
+    private readonly TileBase[] emptyExpandedTiles;
+    private readonly Vector3Int[] applyPositions;
+    private readonly TileBase[] applyTiles;
 
     public TilemapRender(
         Tilemap ground,
         Tilemap background,
-        Tilemap transition)
+        Tilemap transition,
+        Vector2Int chunkSize)
     {
         this.ground = ground;
         this.background = background;
         this.transition = transition;
+
+        int width = Mathf.Max(1, chunkSize.x);
+        int height = Mathf.Max(1, chunkSize.y);
+        int expandedWidth = width + CHUNK_BORDER * 2;
+        int expandedHeight = height + CHUNK_BORDER * 2;
+
+        emptyChunkTiles = new TileBase[width * height];
+        emptyExpandedTiles = new TileBase[expandedWidth * expandedHeight];
+
+        int maxCacheArea = expandedWidth * expandedHeight;
+        applyPositions = new Vector3Int[maxCacheArea];
+        applyTiles = new TileBase[maxCacheArea];
     }
 
-    private Vector3Int[] V2ToV3(Vector2Int[] vector2Ints)
+    /// <summary>
+    /// 清除Chunk本体及其过渡层所需的一圈边缘瓦片
+    /// </summary>
+    public void CleanChunk(int startX, int startY, int width, int height)
     {
-        Vector3Int[] vector3Ints = new Vector3Int[vector2Ints.Length];
-        for (int i = 0; i < vector2Ints.Length; i++)
+        BoundsInt chunkBounds = new BoundsInt(startX, startY, 0, width, height, 1);
+        BoundsInt expandedBounds = new BoundsInt(
+            startX - CHUNK_BORDER,
+            startY - CHUNK_BORDER,
+            0,
+            width + CHUNK_BORDER * 2,
+            height + CHUNK_BORDER * 2,
+            1);
+
+        ground?.SetTilesBlock(chunkBounds, emptyChunkTiles);
+        background?.SetTilesBlock(expandedBounds, emptyExpandedTiles);
+        transition?.SetTilesBlock(expandedBounds, emptyExpandedTiles);
+    }
+
+    /// <summary>
+    /// caches[0]=ground, caches[1]=transitionBackground, caches[2]=transition
+    /// </summary>
+    public void ApplyTiles(Dictionary<Vector2Int, TileBase>[] caches)
+    {
+        if (caches == null || caches.Length < 3)
+            return;
+
+        ApplyCacheToTilemap(caches[0], ground);
+        ApplyCacheToTilemap(caches[1], background);
+        ApplyCacheToTilemap(caches[2], transition);
+    }
+
+    private void ApplyCacheToTilemap(Dictionary<Vector2Int, TileBase> cache, Tilemap targetTilemap)
+    {
+        if (cache == null ||
+            cache.Count == 0 ||
+            targetTilemap == null)
+            return;
+
+        int i = 0;
+        Vector3Int lastPosition = default;
+        TileBase lastTile = null;
+        foreach (var kvp in cache)
         {
-            vector3Ints[i] = new Vector3Int(vector2Ints[i].x, vector2Ints[i].y, 0);
+            lastPosition = new Vector3Int(kvp.Key.x, kvp.Key.y, 0);
+            lastTile = kvp.Value;
+            applyPositions[i] = lastPosition;
+            applyTiles[i] = lastTile;
+            i++;
         }
-        return vector3Ints;
+
+        PadApplyBuffers(i, lastPosition, lastTile);
+        targetTilemap.SetTiles(applyPositions, applyTiles);
     }
 
-    public void SetGround(Vector2Int[] pos, TileBase[] tiles)
+    /// <summary>
+    /// Tilemap.SetTiles 没有 count 重载，未使用的槽位重复写入最后一项，
+    /// 从而在复用成员缓冲时只影响缓存中实际存在的坐标。
+    /// </summary>
+    private void PadApplyBuffers(int startIndex, Vector3Int lastPosition, TileBase lastTile)
     {
-        Vector3Int[] posV3 = V2ToV3(pos);
-        ground.SetTiles(posV3, tiles);
-    }
-    public void SetBackGround(Vector2Int[] pos, TileBase[] tiles)
-    {
-        Vector3Int[] posV3 = V2ToV3(pos);
-        background.SetTiles(posV3, tiles);
-    }
-    public void SetTransition(Vector2Int[] pos, TileBase[] tiles)
-    {
-        Vector3Int[] posV3 = V2ToV3(pos);
-        transition.SetTiles(posV3, tiles);
-    }
-    public void ApplyTiles(
-        Dictionary<Vector2Int, TileBase>[] caches)
-    {
-        SetGround(
-            caches[0].Keys.ToArray(),
-            caches[0].Values.ToArray()
-        );
-
-        SetBackGround(
-            caches[1].Keys.ToArray(),
-            caches[1].Values.ToArray()
-        );
-
-        SetTransition(
-            caches[2].Keys.ToArray(),
-            caches[2].Values.ToArray()
-        );
+        for (int i = startIndex; i < applyPositions.Length; i++)
+        {
+            applyPositions[i] = lastPosition;
+            applyTiles[i] = lastTile;
+        }
     }
 }

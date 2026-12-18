@@ -19,6 +19,12 @@ public class DynamicTileMapGenerator : MonoBehaviour
     [Tooltip("玩家周围预生成的Chunk数量（半径）")] public int preGenerateRadius = 1;
     [Tooltip("超过此距离的Chunk会被卸载")] public int unloadDistance = 2;
 
+    [Header("Chunk分帧设置")]
+    [Min(1)][Tooltip("单帧加载处理的瓦片格预算，初始化时按Chunk面积换算为每帧Chunk数量上限")]
+    public int loadCellBudgetPerFrame = 1250;
+    [Min(1)][Tooltip("单帧卸载处理的瓦片格预算，初始化时按Chunk面积换算为每帧Chunk数量上限")]
+    public int unloadCellBudgetPerFrame = 2500;
+
 
     [Header("Perlin Noise参数设置")]
     public float noiseScale = 20f;
@@ -85,7 +91,8 @@ public class DynamicTileMapGenerator : MonoBehaviour
         tilemapRender = new TilemapRender(
             groundTilemap,
             transitionBackgroundTilemap,
-            transitionTilemap
+            transitionTilemap,
+            chunkSize
         );
 
         chunkManager = new ChunkManager(
@@ -96,6 +103,8 @@ public class DynamicTileMapGenerator : MonoBehaviour
             preGenerateRadius,
             Bottomlefttotopright,
             unloadDistance,
+            loadCellBudgetPerFrame,
+            unloadCellBudgetPerFrame,
             chunkSize,
             mapMinX,
             mapMinY
@@ -104,14 +113,19 @@ public class DynamicTileMapGenerator : MonoBehaviour
 
     void Start()
     {
-        Vector2 PlayerPos = Player.Instance.GetPos();
-        chunkManager.CheckAndGenerateSurroundChunks(Vector2Int.RoundToInt(PlayerPos));
+        Vector2 playerPos = Vector2.zero;
+        if (Player.Instance != null)
+            playerPos = Player.Instance.GetPos();
+
+        chunkManager.RequestChunksAround(
+            chunkManager.WorldToChunkIndex(playerPos));
     }
 
     void Update()
     {
         chunkManager.SetChunkForUpdate();
     }
+
     private void OnValidate()
     {
         // 确保地图坐标不超出大小限制
